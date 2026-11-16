@@ -2372,6 +2372,25 @@ function closeRoomShells(src, res, ai){
     trimmed++;
     return {...w, x1: w.x1 + g.ux*s0, y1: w.y1 + g.uy*s0, x2: w.x1 + g.ux*s1, y2: w.y1 + g.uy*s1};
   }).filter(Boolean);
+  // a wall that stops short in the middle of its own solid black band (cupboards along an outside wall hide it from the
+  // room, so the tracer only found the stretch beside open floor) runs on along the band to where the ink really ends —
+  // the corner. Only real runs: 0.4 m or more past the end (less is just a cross wall's thickness), up to 3 m, with
+  // ink both sides of the centreline and no parallel wall there already. Hairline seams in the band are stepped over.
+  let extended = 0;
+  walls = walls.map(w=>{
+    if ((w.type || "wall") === "window" || w.tM < 0.1) return w;
+    const g = geo(w), step = 1/f, side = Math.max(1/f, g.t*0.3), seam = 0.1/res.mPerPx, cap = 3/res.mPerPx;
+    const band = (x, y) => solidInk(x, y) && solidInk(x + g.nx*side, y + g.ny*side) && solidInk(x - g.nx*side, y - g.ny*side);
+    const covered = (x, y) => walls.some(o => o !== w && (o.type || "wall") !== "window" && Math.abs(geo(o).ux*g.ux + geo(o).uy*g.uy) > 0.95 && distTo(x, y, o) <= geo(o).t/2);
+    const run = (x0, y0, sx, sy) => { let last = 0, gap = 0;
+      for (let s = step; s <= cap; s += step){ const x = x0 + sx*s, y = y0 + sy*s;
+        if (band(x, y)){ if (covered(x, y)) break; last = s; gap = 0; } else if ((gap += step) > seam) break; }
+      return last >= 0.4/res.mPerPx ? last : 0; };
+    const e1 = run(w.x1, w.y1, -g.ux, -g.uy), e2 = run(w.x2, w.y2, g.ux, g.uy);
+    if (!e1 && !e2) return w;
+    extended++;
+    return {...w, x1: w.x1 - g.ux*e1, y1: w.y1 - g.uy*e1, x2: w.x2 + g.ux*e2, y2: w.y2 + g.uy*e2};
+  });
   const blocks = [];
   { const cov = new Uint8Array(W*H);
     walls.concat(wins).forEach(w=>{ const g = geo(w), r = g.t/2*f + 2;
@@ -2430,6 +2449,41 @@ function closeRoomShells(src, res, ai){
     doorsOut.push({x: px + best.ux*mid, y: py + best.uy*mid, rot: best.th, lenM, tM, kind: d.kind === "opening" ? "opening" : d.kind, hinge: 1, side: 1});
   });
   walls = walls.concat(bridges);
+  // (6b) a wide opening Claude saw (bifolds, sliders, an open archway: 1.5 m or more) fills the whole clear gap between
+  // the solid ink either side of it on its wall's line — Claude's width is often short, and the tracer may have built a
+  // wall over part of the gap and left the rest open. Any uncovered stretch gets a wall; the door spans the gap.
+  let wideOpenings = 0;
+  (ai.openings || []).forEach(d=>{
+    if (!(d.widthM >= 1.5) || d.kind === "door") return;
+    const px = d.x*IW, py = d.y*IH, near = 0.3/res.mPerPx;
+    let host = null, hd = 1e9;
+    walls.forEach(w => { if ((w.type || "wall") === "window") return; const g = geo(w), dd = distTo(px, py, w);
+      if (g.L*res.mPerPx >= 0.3 && dd <= g.t/2 + near && dd < hd){ hd = dd; host = w; } });
+    if (!host) return;
+    const g = geo(host), sp = (px - host.x1)*g.ux + (py - host.y1)*g.uy, ox = host.x1 + g.ux*sp, oy = host.y1 + g.uy*sp;
+    const reach = Math.min(7, Math.max(2*d.widthM, d.widthM + 2))/res.mPerPx, step = 1/f;
+    const march = sgn => { for (let s = step; s <= reach; s += step) if (solidInk(ox + sgn*g.ux*s, oy + sgn*g.uy*s)) return s; return null; };
+    const a = march(-1), b = march(1);
+    if (a == null || b == null) return;
+    const span = a + b;
+    if (span*res.mPerPx < 0.8*d.widthM || span > reach) return;
+    const at = s => ({x: ox + g.ux*s, y: oy + g.uy*s});
+    // the stretches of the gap no wall covers yet
+    const cov = s => { const p = at(s); return walls.some(w => (w.type || "wall") !== "window" && distTo(p.x, p.y, w) <= geo(w).t/2); };
+    const runs = []; let r0 = null;
+    for (let s = -a; s <= b; s += step){ const c = cov(s); if (!c && r0 == null) r0 = s; if (c && r0 != null){ runs.push([r0, s]); r0 = null; } }
+    if (r0 != null) runs.push([r0, b]);
+    const ext = 0.05/res.mPerPx;
+    runs.filter(([s0, s1]) => (s1 - s0)*res.mPerPx >= 0.1).forEach(([s0, s1]) => {
+      const A = at(s0 - ext), B = at(s1 + ext);
+      walls.push({x1: A.x, y1: A.y, x2: B.x, y2: B.y, tM: host.tM, outer: !!host.outer, closing: true, src: "wide-opening"});
+    });
+    const lo = -a, hi = b, mid = at((lo + hi)/2);
+    for (let i = doorsOut.length - 1; i >= 0; i--){ const o = doorsOut[i], s = (o.x - ox)*g.ux + (o.y - oy)*g.uy, n = Math.abs(-(o.x - ox)*g.uy + (o.y - oy)*g.ux);
+      if (s >= lo - near && s <= hi + near && n <= g.t/2 + near) doorsOut.splice(i, 1); }
+    doorsOut.push({x: mid.x, y: mid.y, rot: Math.atan2(g.uy, g.ux), lenM: span*res.mPerPx, tM: host.tM, kind: d.kind === "opening" ? "opening" : d.kind, hinge: 1, side: 1});
+    wideOpenings++;
+  });
   // ...and each straight window Claude saw with nothing traced at its middle: bridged the same way, solid to solid,
   // within a few degrees of Claude's own line, as a window
   let winBridges = 0;
@@ -2501,7 +2555,7 @@ function closeRoomShells(src, res, ai){
     else wins.push({x1: e.x, y1: e.y, x2: best.q.x, y2: best.q.y, tM: Math.max(e.w.tM, best.q.w.tM), bowM: 0, o: "h", closing: true});
     glazed++;
   });
-  return {...res, walls, windows: wins, doors: doorsOut, closed: added.length + links.length + blocks.length + bridges.length, closeInfo: {splits: splits.length, wallLum, cut, loose: loosePts.length, added: added.length, links: links.length, trimmed, blocks: blocks.length, bridges: bridges.length, winBridges, cheeks: cheeks.length, glazed}};
+  return {...res, walls, windows: wins, doors: doorsOut, closed: added.length + links.length + blocks.length + bridges.length, closeInfo: {splits: splits.length, wallLum, cut, loose: loosePts.length, added: added.length, links: links.length, trimmed, blocks: blocks.length, bridges: bridges.length, wideOpenings, extended, winBridges, cheeks: cheeks.length, glazed}};
 }
 
 // ---------------------------------------------------------------------------
@@ -2596,8 +2650,32 @@ function refineFloorBoxes(img, regions){
       .filter(o => o.ov >= 0.1*a && !hasDrawing[o.k]);
     if (want.length === 1){ owner[cc.id] = want[0].k; hasDrawing[want[0].k] = true; }
   });
+  // Drawings joined into one piece across floors (plan 22: a boundary wall line runs from the stables to the house, so
+  // outbuildings and ground floor are one piece, mostly in the outbuildings' box, and the ground floor's box is left with
+  // its loose lettering). A piece is split by box, pixel by pixel, when another box with no drawing of its own holds a
+  // floor-sized fifth or more of it. A pixel goes to the smallest box it's in; outside every box, to the piece's owner.
+  const smallestBox = (x, y) => { let k = -1, a = Infinity; boxes.forEach((b, j) => { const ar = (b.x1 - b.x0)*(b.y1 - b.y0); if (x >= b.x0 && x < b.x1 && y >= b.y0 && y < b.y1 && ar < a){ a = ar; k = j; } }); return k; };
+  const pxOwner = new Int32Array(W*H).fill(-1);
+  for (let i = 0; i < W*H; i++) if (comp[i]) pxOwner[i] = owner[comp[i]];
+  const pieces = comps.map(cc => ({...cc, k: owner[cc.id]}));
+  comps.filter(floorSized).forEach(cc=>{
+    const per = boxes.map(() => ({n: 0, x0: W, y0: H, x1: 0, y1: 0}));
+    for (let y = cc.y0; y <= cc.y1; y++) for (let x = cc.x0; x <= cc.x1; x++){ if (comp[y*W + x] !== cc.id) continue;
+      const j = smallestBox(x, y); if (j < 0) continue; const p = per[j]; p.n++; if (x < p.x0) p.x0 = x; if (x > p.x1) p.x1 = x; if (y < p.y0) p.y0 = y; if (y > p.y1) p.y1 = y; }
+    const takers = per.map((p, j) => ({j, ...p})).filter(p => p.j !== owner[cc.id] && !hasDrawing[p.j] && p.n >= 0.2*cc.n && floorSized(p));
+    if (!takers.length) return;
+    const take = new Set(takers.map(p => p.j));
+    for (let y = cc.y0; y <= cc.y1; y++) for (let x = cc.x0; x <= cc.x1; x++){ const i = y*W + x; if (comp[i] !== cc.id) continue;
+      const j = smallestBox(x, y); if (take.has(j)) pxOwner[i] = j; }
+    takers.forEach(p => { hasDrawing[p.j] = true; pieces.push({id: -1, n: p.n, x0: p.x0, y0: p.y0, x1: p.x1, y1: p.y1, k: p.j}); });
+    // what's left with the owner: its own pixels' box
+    const rest = {n: 0, x0: W, y0: H, x1: 0, y1: 0};
+    for (let y = cc.y0; y <= cc.y1; y++) for (let x = cc.x0; x <= cc.x1; x++){ const i = y*W + x; if (comp[i] !== cc.id || pxOwner[i] !== owner[cc.id]) continue;
+      rest.n++; if (x < rest.x0) rest.x0 = x; if (x > rest.x1) rest.x1 = x; if (y < rest.y0) rest.y0 = y; if (y > rest.y1) rest.y1 = y; }
+    const pc = pieces[cc.id - 1]; Object.assign(pc, rest); if (!rest.n) pc.k = -1;
+  });
   return regions.map((r, k)=>{
-    const mine = comps.filter(cc => owner[cc.id] === k && cc.n >= 4);
+    const mine = pieces.filter(cc => cc.k === k && cc.n >= 4);
     // only pieces of any size count towards the box: a stray dot of text shouldn't stretch the crop
     const big = mine.filter(cc => (cc.x1 - cc.x0) + (cc.y1 - cc.y0) > 0.02*(W + H));
     const use = big.length ? big : mine;
@@ -2606,7 +2684,7 @@ function refineFloorBoxes(img, regions){
     const bk = boxes[k]; let b = {x0: W, y0: H, x1: 0, y1: 0};
     for (let y = Math.max(0, Math.floor(bk.y0)); y < Math.min(H, Math.ceil(bk.y1)); y++) for (let x = Math.max(0, Math.floor(bk.x0)); x < Math.min(W, Math.ceil(bk.x1)); x++){
       const i = y*W + x; if (!ink[i]) continue;
-      const o = owner[comp[i]]; if (o >= 0 && o !== k) continue;
+      const o = pxOwner[i]; if (o >= 0 && o !== k) continue;
       if (o < 0 && comps[comp[i] - 1].n < 4) continue;
       if (x < b.x0) b.x0 = x; if (x + 1 > b.x1) b.x1 = x + 1; if (y < b.y0) b.y0 = y; if (y + 1 > b.y1) b.y1 = y + 1;
     }
@@ -2619,7 +2697,7 @@ function refineFloorBoxes(img, regions){
     const g2 = cv2.getContext("2d"); g2.fillStyle = "#fff"; g2.fillRect(0, 0, w, h); g2.drawImage(img, px.x0, px.y0, w, h, 0, 0, w, h);
     const cell = 1/f; g2.fillStyle = "#fff";
     for (let y = Math.floor(px.y0*f); y < Math.min(H, Math.ceil(px.y1*f)); y++) for (let x = Math.floor(px.x0*f); x < Math.min(W, Math.ceil(px.x1*f)); x++){
-      const o = owner[comp[y*W + x]]; if (o >= 0 && o !== k) g2.fillRect(x*cell - px.x0 - 1, y*cell - px.y0 - 1, cell + 2, cell + 2);
+      const o = pxOwner[y*W + x]; if (o >= 0 && o !== k) g2.fillRect(x*cell - px.x0 - 1, y*cell - px.y0 - 1, cell + 2, cell + 2);
     }
     let dataURL = cv2.toDataURL("image/png");
     if (dataURL.length > 4.5e6) dataURL = cv2.toDataURL("image/jpeg", 0.92); // the API takes up to 5MB an image

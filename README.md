@@ -1881,3 +1881,30 @@ Results:
 - Single-floor batch: 200/234 rooms closed. Kitchens within 25%: 22/23.
 - Stack fits held, apart from small shifts. Plan 01 went from 0.95 to 0.91: its corner walls are no longer cut by
   windows, which changes the samples the fit compares.
+
+### Wide openings, walls hidden behind cupboards, floors joined by a boundary wall (2026-11-16)
+
+- **Wide openings fill their gap.** In `closeRoomShells`, a bifold, slider or open archway Claude saw that's 1.5 m or
+  wider now spans the whole clear gap between the solid wall ink either side of it, along its wall's line. Before, it
+  only covered what Claude guessed. Any stretch of the gap with no wall gets one, carrying the opening. The search
+  reaches up to twice Claude's width (7 m at most), because Claude often reads these short: plan 12's rear bifolds were
+  read as 3 m, but they're 5.4 m stub to stub. That left a 2.8 m hole out of the back of the house.
+- **Walls run on along their own ink.** Built-in wardrobes along an outside wall hide that wall from the room, so the
+  tracer found only the stretch beside open floor, and the corners stayed open (plan 12's first-floor bedrooms). Now a
+  wall that stops in the middle of its own solid band runs on to where the ink ends. It has to run at least 0.4 m (less
+  than that is just a cross wall's thickness) and no more than 3 m. The band must be inked both sides of the
+  centreline, with no parallel wall already there. Hairline seams up to 10 cm are stepped over.
+- **One drawing, two floors.** In `refineFloorBoxes`, a connected piece of drawing now gets split by box, pixel by
+  pixel, when another box holds a floor-sized fifth or more of it and has no drawing of its own. On plan 22, a boundary
+  wall line runs from the stables to the house. That made the outbuildings and the ground floor one piece, all of it
+  given to the outbuildings' box, so the ground floor's crop was a scrap of lettering. Of the other 11 multi-floor
+  plans, only plan 18's first-floor crop moves, by 1 px.
+
+Results:
+- Single-floor batch: 200/234 → 212/237 rooms closed. No plan closes fewer. Plans 01, 03, 04, 12, 16, 18 and 21 gain.
+- Through Trace the house, every floor of plans 01, 04, 06, 11, 12, 13, 18, 19, 20, 23, 24 and 29 closes. Plan 12's
+  ground went 4/6 → 5/5 (the kitchen and garden room are one open-plan room, as drawn) and its first floor 3/5 → 5/5.
+- Plan 22: ground floor 0/6 → 8/9, and outbuildings 15/18 → 11/12, with the house's rooms no longer in it. Still
+  open: the glazed octagonal sun room (thin glazing lines all round) and the barn, whose front is a thin line.
+- Not tackled: plan 25 (architect's CAD drawing, thin double-line walls, dormers read as round bays). It's not the
+  estate-agent style this is for.
