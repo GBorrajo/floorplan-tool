@@ -1908,3 +1908,12 @@ Results:
   open: the glazed octagonal sun room (thin glazing lines all round) and the barn, whose front is a thin line.
 - Not tackled: plan 25 (architect's CAD drawing, thin double-line walls, dormers read as round bays). It's not the
   estate-agent style this is for.
+
+### Build sidebar tidied (2026-11-16)
+
+- "Trace from the image" now comes straight after "Image (this floor)": open the picture, then press ✨ Trace. Its text
+  says the button handles multi-floor pictures and outbuildings by itself, and says what to do afterwards.
+- The superseded tools are all in one collapsed "🗄 Older tools" section at the bottom of Build: Split into tabs, the
+  pixel wall/window/door detection (with its clear buttons), and the first-generation AI detection. Button IDs haven't
+  changed, so they work as before.
+- The Build mode blurb now points at ✨ Trace first.

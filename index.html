@@ -310,6 +310,26 @@
     </section>
 
     <section data-modes="build">
+      <h2>Trace from the image</h2>
+      <p style="font-size:11px;color:var(--text-dim);line-height:1.45;margin:0 0 6px;">The quick way to start: open the listing's floorplan picture above, then press Trace. Claude reads the plan (each room, its printed size, the doors, windows, stairs and furniture), and the walls are measured exactly from the drawing. If the picture shows several floors, or a garage or outbuildings, each is found, named, given its own floor tab, traced, and stacked into the house — no need to split it first. Takes about a minute and a few pence on your Anthropic account; tracing the same picture again is free.</p>
+      <button class="wide" id="btnSmartTrace" style="font-weight:600;">✨ Trace the house from its image</button>
+      <div id="smartStatus" style="font-size:11px;color:var(--text-dim);line-height:1.4;margin-top:4px;"></div>
+      <p style="font-size:10.5px;color:var(--text-dim);line-height:1.4;margin:6px 0 0;">Afterwards, check each floor against its picture and fix anything with the Structure tools below. Undo puts everything back as it was. Shift-click Trace to have Claude read the picture afresh.</p>
+      <div class="field" style="margin-top:8px;">
+        <label>Anthropic API key</label>
+        <input type="password" id="fldApiKey" placeholder="sk-ant-...">
+      </div>
+      <div class="field">
+        <label>Model</label>
+        <select id="fldModel">
+          <option value="claude-opus-5-5">Claude Opus 5.5 (most accurate)</option>
+          <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (cheaper)</option>
+          <option value="claude-haiku-5-5">Claude Haiku 5.5 (cheapest)</option>
+        </select>
+      </div>
+    </section>
+
+    <section data-modes="build">
       <h2>Structure</h2>
       <div class="row">
         <button id="btnWallInterior">🧱 Interior wall (10cm)</button>
@@ -371,45 +391,31 @@
     </section>
 
     <section data-modes="build">
-      <h2>Auto-detect (pixel-based)</h2>
-      <p style="font-size:10.5px;color:var(--text-dim);line-height:1.4;margin:0;">No AI, no cost, fully deterministic — traces actual solid black lines in the image rather than guessing coordinates. Pick a reference wall first (use the THINNEST wall you care about, usually an interior partition — exterior walls are often drawn thicker, and a threshold set from those alone misses thinner ones).</p>
-      <button class="wide" id="btnPickWallThickness">📏 Pick wall thickness</button>
-      <button class="wide" id="btnPixelWallDetect">🧱 Auto-detect walls from image</button>
-      <p style="font-size:10.5px;color:var(--text-dim);line-height:1.4;margin:8px 0 0;">Once the walls above look right, this scans along <em>them</em> for windows — no separate calibration needed, and every result sits exactly on a confirmed wall's line.</p>
-      <button class="wide" id="btnPixelWindowDetect">🪟 Auto-detect windows along walls</button>
-      <button class="wide danger" id="btnClearWindows" style="margin-top:4px;">🗑 Clear all windows on this floor</button>
-      <p style="font-size:10.5px;color:var(--text-dim);line-height:1.4;margin:8px 0 0;">Recommended over the AI door detect below: matches the exact arc+leaf shape a door symbol draws against each wall's own line — deterministic, so re-running gives the same result every time (unlike the AI version, which read the same image differently call to call with no way to fix that).</p>
-      <button class="wide" id="btnPixelDoorDetect">🚪 Auto-detect doors (pixel, no AI)</button>
-      <button class="wide danger" id="btnClearDoors" style="margin-top:4px;">🗑 Clear all doors on this floor</button>
-      <p style="font-size:10.5px;color:var(--text-dim);line-height:1.4;margin:8px 0 0;">Detection only ever <em>adds</em> shapes — re-running without clearing first will duplicate whatever's already there. Use the clear buttons above for a clean retest.</p>
-    </section>
+      <details>
+        <summary style="font-size:12px;font-weight:600;color:var(--text-dim);cursor:pointer;">🗄 Older tools (not needed with ✨ Trace)</summary>
+        <p style="font-size:10.5px;color:var(--text-dim);line-height:1.4;margin:6px 0 0;">Kept for odd cases only. ✨ Trace the house does all of this in one go, and does it better.</p>
 
-    <section data-modes="build">
-      <h2>Trace from the image</h2>
-      <p style="font-size:11px;color:var(--text-dim);line-height:1.45;margin:0 0 6px;">Claude reads the plan — every room, its printed size, the doors, windows, stairs and furniture — and the walls are then measured exactly from the drawing itself. Takes about a minute, a few pence on your Anthropic account. Pop in the whole listing picture: if it shows several floors (and garages or outbuildings), they're found, named, split into floor tabs, traced and stacked into the house for you.</p>
-      <button class="wide" id="btnSmartTrace" style="font-weight:600;">✨ Trace the house from its image</button>
-      <div id="smartStatus" style="font-size:11px;color:var(--text-dim);line-height:1.4;margin-top:4px;"></div>
-      <div class="field" style="margin-top:8px;">
-        <label>Anthropic API key</label>
-        <input type="password" id="fldApiKey" placeholder="sk-ant-...">
-      </div>
-      <div class="field">
-        <label>Model</label>
-        <select id="fldModel">
-          <option value="claude-opus-5-5">Claude Opus 5.5 (most accurate)</option>
-          <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (cheaper)</option>
-          <option value="claude-haiku-5-5">Claude Haiku 5.5 (cheapest)</option>
-        </select>
-      </div>
-      <details style="margin-top:8px;"><summary style="font-size:11px;color:var(--text-dim);cursor:pointer;">Older detect tools</summary>
-      <p style="font-size:10.5px;color:var(--text-dim);line-height:1.4;margin:0;">Split only cuts a multi-floor image into floor tabs, without tracing — for tracing the floors by hand. The detect buttons below it work only within whatever image is on this tab, so run Split first if it shows more than one level.</p>
-      <button class="wide" id="btnSplitFloors">🏢 Split multi-floor image into tabs</button>
-      <button class="wide" id="btnDetect">🤖 Detect walls, doors &amp; dimensions</button>
-      <button class="wide" id="btnDetectTiled" title="Splits the image into 4 overlapping tiles and detects each at full resolution, then merges the results — more accurate on large/detailed plans, at roughly 2x the cost of a normal pass. Works best on an image that's already just one floor.">🔍 High-accuracy detect (tiled, ~2x cost)</button>
-      <p style="font-size:10.5px;color:var(--text-dim);line-height:1.4;margin:8px 0 0;">Door-only alternative to the pixel-based detector above: reads each door's rough position plus hinge/swing off the printed arc symbol, then snaps that onto the nearest confirmed wall. Kept for comparison, but found to be inconsistent in practice — re-running on an unchanged image gave different placement/swing each time, even on Opus 5, with no setting available to fix that (temperature is rejected outright on Opus 5/Sonnet 5). Try the pixel-based detector first.</p>
-      <button class="wide" id="btnDoorDetect">🚪 Auto-detect doors (AI, less consistent)</button>
+        <h3 style="font-size:11.5px;margin:10px 0 2px;">Split a multi-floor picture</h3>
+        <p style="font-size:10.5px;color:var(--text-dim);line-height:1.4;margin:0;">Cuts a picture showing several floors into floor tabs, without tracing them — if you'd rather draw the walls yourself.</p>
+        <button class="wide" id="btnSplitFloors">🏢 Split multi-floor image into tabs</button>
+
+        <h3 style="font-size:11.5px;margin:10px 0 2px;">Pixel detection (no AI, free)</h3>
+        <p style="font-size:10.5px;color:var(--text-dim);line-height:1.4;margin:0;">Finds solid black lines in this tab's picture. Pick a reference wall first — the thinnest wall you care about, usually an inside wall. Then detect walls; windows and doors are found along the walls you've confirmed.</p>
+        <button class="wide" id="btnPickWallThickness">📏 Pick wall thickness</button>
+        <button class="wide" id="btnPixelWallDetect">🧱 Auto-detect walls from image</button>
+        <button class="wide" id="btnPixelWindowDetect">🪟 Auto-detect windows along walls</button>
+        <button class="wide" id="btnPixelDoorDetect">🚪 Auto-detect doors (pixel, no AI)</button>
+        <p style="font-size:10.5px;color:var(--text-dim);line-height:1.4;margin:6px 0 0;">Detection only adds — running it again duplicates what's there, so clear first.</p>
+        <button class="wide danger" id="btnClearWindows" style="margin-top:4px;">🗑 Clear all windows on this floor</button>
+        <button class="wide danger" id="btnClearDoors" style="margin-top:4px;">🗑 Clear all doors on this floor</button>
+
+        <h3 style="font-size:11.5px;margin:10px 0 2px;">First-generation AI detection</h3>
+        <p style="font-size:10.5px;color:var(--text-dim);line-height:1.4;margin:0;">Works only within this tab's picture (split it first if it shows several floors), and gives different results each run. Uses the API key and model above.</p>
+        <button class="wide" id="btnDetect">🤖 Detect walls, doors &amp; dimensions</button>
+        <button class="wide" id="btnDetectTiled" title="Splits the image into 4 overlapping tiles and detects each at full resolution, then merges the results — roughly 2x the cost of a normal pass.">🔍 High-accuracy detect (tiled, ~2x cost)</button>
+        <button class="wide" id="btnDoorDetect">🚪 Auto-detect doors (AI, less consistent)</button>
+        <div id="detectStatus" style="font-size:11px;color:var(--text-dim);line-height:1.4;"></div>
       </details>
-      <div id="detectStatus" style="font-size:11px;color:var(--text-dim);line-height:1.4;"></div>
     </section>
 
     <section data-modes="costs" id="costsSection">
@@ -11274,7 +11280,7 @@ function drawCornerSofa(b, wScreen, dScreen, color, isSel){
 // The sidebar shows one stage of the job at a time: Build (structure and
 // room names), Flooring, Furnish. Sections opt in with data-modes="…".
 const MODE_BLURBS = {
-  build: "Trace walls, add doors, windows and stairs, then say what each room is (Rooms, below).",
+  build: "Open the floorplan picture and press ✨ Trace to build the whole house from it, then tidy up walls, doors, windows and stairs, and say what each room is (Rooms, below).",
   flooring: "Drag a floor onto a room, or click one and then click rooms.",
   furnish: "Click a room — what belongs in it comes first. Pick an item, then click to place it; for kitchen units, press and drag along the walls.",
   costs: "Rough costs of structural changes — walls, doorways, windows and flooring — since costs were last reset. Edit the plan as normal; changes show here and on the plan (red = removed, green = new).",
