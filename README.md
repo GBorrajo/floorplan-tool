@@ -1917,3 +1917,24 @@ Results:
   pixel wall/window/door detection (with its clear buttons), and the first-generation AI detection. Button IDs haven't
   changed, so they work as before.
 - The Build mode blurb now points at ✨ Trace first.
+
+### Turning staircases from the trace (2026-11-16)
+
+- Claude now reports each staircase's route: centreline points from the bottom step to the top (start, one point per
+  turn, end), the flight's width, and whether the turns are winders or flat landings. A staircase that turns becomes a
+  turning staircase (`path`) along that route, with its legs squared to the image's axes when within 20°. Before, every
+  traced staircase was a straight flight in Claude's box.
+- **Winder turns** (`winder: true` on a path point) are tight: the fan of steps fits the corner square round a newel,
+  with the inside edge on a 10cm radius. On a winder, the flight shared with the turn before gets split between the two
+  turns properly. The old rule took half of what was left, which shrank the second turn of a U below the rail offset,
+  and its inside rail looped over itself.
+- **Halves joined** (`joinStairHalves`, after stacking): plans often show a turning staircase in halves, the bottom on
+  the floor below and the top on the floor above. When the upper floor's staircase sits over the lower one, and its first
+  flight carries on the lower one's last flight, its remaining turns and flights are added to the lower one. Then the
+  one staircase built in 3D climbs the whole way and arrives where the drawing does.
+- A saved reading from before this (it has stairs but no `path`) is read again, once, the next time it's traced.
+- Tested on plan 30 (the user's detached house): the ground floor's L with winders and the first floor's L join into one
+  U with two winders, 11 treads. Plan 01 still closes 7/7, 7/7.
+- Not handled yet: a plan whose upper floor shows the whole staircase while the floor below shows only its first few
+  steps (plan 01). The lower one stays a short straight stub. Closed staircases are also solid underneath, so a U built in
+  full would fill the room under its top flight (plan 01's WC).

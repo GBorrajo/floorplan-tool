@@ -900,7 +900,10 @@ WINDOWS — every window in an outside wall (usually drawn as thin parallel line
 - room: the room it lights.
 - bay: "none", "curved" (a rounded bay), "canted" (angled sides) or "square" (box bay). bayDepthM: how far a bay sticks out from the main wall line, in metres (0 if none).
 
-STAIRS — each flight: box around it, and upTowards: which way you climb as seen on the image ("top", "bottom", "left", "right"), and "turns": true if it turns a corner.
+STAIRS — each staircase: box around all of it, and upTowards: which way you climb as seen on the image at the TOP step ("top", "bottom", "left", "right"), and "turns": true if it turns a corner. Look closely at the treads: many staircases turn — an L (one quarter turn), a U (two quarter turns or a half turn), with fan-shaped winding treads at the turn or a flat square landing. Follow the arrow or "UP"/"DN" label, and the tread lines.
+- path: the staircase's centreline as points (x, y), from the BOTTOM step to the TOP step: the start, one point at each corner where it turns (the middle of the turn), and the end. A straight flight is just 2 points. An L is 3. A U is 4. Put each point on the middle of the flight's width.
+- widthM: how wide the flight is (usually 0.8–1.0 m).
+- winders: true if the turns are made of fan-shaped winding treads, false if they're flat landings.
 
 FURNITURE and fittings actually drawn on the plan (not ones you'd expect, only ones shown): item (choose the nearest from the list given), x, y (centre), widthM (its long side), depthM, and backTo: which side of it is against a wall as seen on the image ("top", "bottom", "left", "right", or "none"). A run of kitchen worktop is item "kitchen" covering the whole run; an L-shaped run is two "kitchen" items. Skip anything you are unsure of.
 
@@ -929,7 +932,9 @@ const SMART_SCHEMA = {
     stairs: {type: "array", items: {type: "object", additionalProperties: false, properties: {
       box: {type: "object", additionalProperties: false, properties: {x0: {type: "number"}, y0: {type: "number"}, x1: {type: "number"}, y1: {type: "number"}}, required: ["x0", "y0", "x1", "y1"]},
       upTowards: {type: "string", enum: ["top", "bottom", "left", "right"]}, turns: {type: "boolean"},
-    }, required: ["box", "upTowards", "turns"]}},
+      path: {type: "array", items: {type: "object", additionalProperties: false, properties: {x: {type: "number"}, y: {type: "number"}}, required: ["x", "y"]}},
+      widthM: {type: "number"}, winders: {type: "boolean"},
+    }, required: ["box", "upTowards", "turns", "path", "widthM", "winders"]}},
     furniture: {type: "array", items: {type: "object", additionalProperties: false, properties: {
       item: {type: "string", enum: SMART_FURNITURE_KEYS}, x: {type: "number"}, y: {type: "number"},
       widthM: {type: "number"}, depthM: {type: "number"}, backTo: {type: "string", enum: ["top", "bottom", "left", "right", "none"]},
@@ -1690,6 +1695,33 @@ function applySmartTrace(floor, res, ai, opts = {}){
     const turn = {top: 0, bottom: Math.PI, left: -Math.PI/2, right: Math.PI/2};
     (ai.stairs || []).forEach(st=>{
       const b = st.box, x0 = Math.min(b.x0, b.x1)*W, x1 = Math.max(b.x0, b.x1)*W, y0 = Math.min(b.y0, b.y1)*H, y1 = Math.max(b.y0, b.y1)*H;
+      // a staircase that turns: built along Claude's centreline, bottom step to top, as a turning staircase (winders
+      // as swept bends, otherwise flat landings). Corners are squared up: each leg within 20° of the image's axes is
+      // put exactly on it, and the corner moved to where the squared legs meet.
+      const P = (st.path || []).map(p => ({x: p.x*W, y: p.y*H}));
+      if (st.turns && P.length >= 3){
+        const ax = (a, c) => { const dx = c.x - a.x, dy = c.y - a.y, an = Math.abs(Math.atan2(dy, dx))*180/Math.PI; return an < 20 || an > 160 ? "h" : Math.abs(an - 90) < 20 ? "v" : null; };
+        for (let i = 1; i < P.length - 1; i++){ const a = ax(P[i - 1], P[i]), c = ax(P[i], P[i + 1]);
+          if (a === "h" && c === "v") P[i] = {x: P[i + 1].x, y: P[i - 1].y};
+          else if (a === "v" && c === "h") P[i] = {x: P[i - 1].x, y: P[i + 1].y}; }
+        // the end legs too: the bottom and top steps squared onto their corner's line
+        { const a = ax(P[0], P[1]); if (a === "h") P[0].y = P[1].y; else if (a === "v") P[0].x = P[1].x;
+          const n = P.length, c = ax(P[n - 2], P[n - 1]); if (c === "h") P[n - 1].y = P[n - 2].y; else if (c === "v") P[n - 1].x = P[n - 2].x; }
+        const legs = P.slice(1).map((p, i) => Math.hypot(p.x - P[i].x, p.y - P[i].y)*k);
+        const widthCm = Math.max(70, Math.min(130, (st.widthM > 0.5 ? st.widthM : 0.9)*100));
+        if (legs.every(l => l > 10) && legs.reduce((s, l) => s + l, 0) > 150){
+          const cx = (Math.min(...P.map(p => p.x)) + Math.max(...P.map(p => p.x)))/2, cy = (Math.min(...P.map(p => p.y)) + Math.max(...P.map(p => p.y)))/2;
+          const spec = {...furnitureSpec("stairs"), wCm: widthCm, dCm: 100};
+          addBoxAt(spec, {x: cx, y: cy}, 0);
+          const box = floor.boxes[floor.boxes.length - 1];
+          if (box && box.type === "stairs"){
+            box.stairWidthCm = widthCm;
+            box.path = P.map((p, i) => ({x: (p.x - cx)*k, y: (p.y - cy)*k, ...(i > 0 && i < P.length - 1 && st.winders ? {curve: true, winder: true} : {})}));
+            normalizeStairBox(box);
+            return;
+          }
+        }
+      }
       const across = (x1 - x0)*k, down = (y1 - y0)*k, vertical = st.upTowards === "top" || st.upTowards === "bottom";
       const spec = {...furnitureSpec("stairs"), wCm: Math.round(vertical ? across : down), dCm: Math.round(vertical ? down : across)};
       if (spec.wCm < 50 || spec.dCm < 80) return;
@@ -2713,7 +2745,8 @@ function refineFloorBoxes(img, regions){
 // a reading of one image (cached like the single-floor trace)
 async function smartReadCached(dataURL, apiKey, model, fresh){
   const key = smartCacheKey(dataURL);
-  if (!fresh) try { const c = JSON.parse(localStorage.getItem(key) || "null"); if (c) return {ai: c, reused: true}; } catch(e){}
+  // (a reading from before stairs had their route — path — is read again, once, so turning staircases come out right)
+  if (!fresh) try { const c = JSON.parse(localStorage.getItem(key) || "null"); if (c && (c.stairs || []).every(s => Array.isArray(s.path))) return {ai: c, reused: true}; } catch(e){}
   const {mediaType, base64Data} = parseDataUrl(dataURL);
   const ai = await callSmartTrace(base64Data, mediaType, apiKey, model);
   try { localStorage.setItem(key, JSON.stringify(ai)); } catch(e){}
@@ -2795,6 +2828,40 @@ async function traceHousePlan(dataURL, apiKey, model, {fresh = false, onStatus =
 }
 // Puts a traced house into version v: its floors become v's floor tabs, bottom to top (`floor` becomes the lowest,
 // keeping its id), each traced and lined up on the one below. Returns the floors (with .fits: autoStackFloor's results).
+// A turning staircase is usually drawn in halves: the plan of the floor below shows its bottom (up to a break line),
+// the floor above shows its top. Only the one below is built in 3D, so on its own it climbs the whole storey along
+// its half and arrives in the wrong place. When the upper floor's staircase sits over it and its first flight
+// carries on the lower one's last flight (same way, same line), the upper one's remaining turns and flights are
+// added to the lower one: one staircase, bottom step to top, with the drawing's turns.
+function joinStairHalves(f){
+  const below = floorBelow(f); if (!below) return;
+  f.boxes.filter(b => b.type === "stairs" && b.path && b.path.length >= 2 && isStairTopFromBelow(f, b)).forEach(up=>{
+    // the upper staircase's path, as points in the floor below's plan
+    const pts = withFloor(f, () => up.path.map(q => { const o = rotate(cmToWorld(q.x), cmToWorld(q.y), up.rotation || 0); return {x: up.x + o.x, y: up.y + o.y, q}; }))
+      .map(p => { const h = floorToHouse(f, p.x, p.y), r = houseToFloor(below, h.x, h.z); return {x: r.x, y: r.y, q: p.q}; });
+    withFloor(below, ()=>{
+      const toCm = (b, p) => { const o = rotate(p.x - b.x, p.y - b.y, -(b.rotation || 0)), k = cmToWorld(1); return {x: o.x/k, y: o.y/k}; };
+      const low = below.boxes.find(b => b.type === "stairs" && b.direction !== "down" && (()=>{
+        const P = stairPath(b), Q = pts.map(p => toCm(b, p)), n = P.length, W = stairWidth(b);
+        const d1 = {x: P[n-1].x - P[n-2].x, y: P[n-1].y - P[n-2].y}, d2 = {x: Q[1].x - Q[0].x, y: Q[1].y - Q[0].y};
+        const l1 = Math.hypot(d1.x, d1.y), l2 = Math.hypot(d2.x, d2.y); if (l1 < 1 || l2 < 1) return false;
+        const dot = (d1.x*d2.x + d1.y*d2.y)/(l1*l2), off = Math.abs((Q[1].x - P[n-2].x)*d1.y - (Q[1].y - P[n-2].y)*d1.x)/l1;
+        return dot > 0.95 && off < W/2;
+      })());
+      if (!low || pts.length < 3) return;
+      ensureStairPath(low);
+      const Q = pts.map(p => ({...toCm(low, p), ...(p.q.curve ? {curve: true} : {}), ...(p.q.winder ? {winder: true} : {})}));
+      // the upper half's first corner, put on the lower half's last line; then its turns and flights after it
+      const P = low.path, n = P.length, d = {x: P[n-1].x - P[n-2].x, y: P[n-1].y - P[n-2].y}, L = Math.hypot(d.x, d.y);
+      const s = ((Q[1].x - P[n-2].x)*d.x + (Q[1].y - P[n-2].y)*d.y)/L;
+      if (s < L*0.5) return; // the corner should be at or past where the lower half stops
+      const corner = {x: P[n-2].x + d.x/L*s, y: P[n-2].y + d.y/L*s, ...(Q[1].curve ? {curve: true} : {}), ...(Q[1].winder ? {winder: true} : {})};
+      low.path = P.slice(0, n - 1).concat([corner], Q.slice(2).map(({x, y, curve, winder}) => ({x, y, ...(curve ? {curve} : {}), ...(winder ? {winder} : {})})));
+      normalizeStairBox(low);
+      low.joinedFromAbove = true;
+    });
+  });
+}
 function applyHousePlan(v, floor, house){
   const was = suppressHistory; suppressHistory = true;
   try{
@@ -2821,6 +2888,7 @@ function applyHousePlan(v, floor, house){
     extra.forEach(([f, s]) => withFloor(f, () => applySmartTrace(f, s.res, s.ai, {noUndo: true})));
     floors.fits = floors.map((f, i) => i ? autoStackFloor(f) : null); // how well each sits on the one below
     extra.forEach(([f]) => { if (floorBelow(f)) autoStackFloor(f); else placeBesideHouse(f); });
+    floors.concat(extra.map(e => e[0])).forEach(joinStairHalves);
     floors.buildings = (house.buildings || []).map(b => b.name);
     return floors;
   } finally { suppressHistory = was; }
@@ -4961,7 +5029,11 @@ function stairGeometry(b){
     if (phi < 0.02){ push(v.x, v.y, W/2); continue; }
     if (v.curve && phi < Math.PI-0.05){
       // each turn may use up to half of a flight it shares with another turn, or most of an end flight
-      const t = Math.min(l1*(i===1 ? 0.92 : 0.5), l2*(i===P.length-2 ? 0.92 : 0.5));
+      // a `winder` turn is tight: its fan of steps fits the square where the two flights meet, round a newel post —
+      // the inside edge turns on a 10cm radius (not a point: the strings and rails just outside it would cross over)
+      // (l1 is what's left of the flight in after the turn before took its share: a winder may have all of that)
+      const t = v.winder ? Math.min((W/2 + 10)*Math.tan(phi/2), l1, l2*(i===P.length-2 ? 0.92 : 0.5))
+        : Math.min(l1*(i===1 ? 0.92 : 0.5), l2*(i===P.length-2 ? 0.92 : 0.5));
       const r = t/Math.tan(phi/2), sign = cross < 0 ? -1 : 1;
       const t1 = {x:v.x-u1.x*t, y:v.y-u1.y*t};
       const cen = {x:t1.x - sign*u1.y*r, y:t1.y + sign*u1.x*r};
