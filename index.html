@@ -278,6 +278,7 @@
     <input type="range" id="fldOpacity" min="0" max="100" value="100">
     <label class="chk"><input type="checkbox" id="fldShowLabels" checked> Text layer</label>
     <label class="chk"><input type="checkbox" id="fldShowOverlay" checked> Traced floorplan</label>
+    <label class="chk" id="chkShowBelowTop" title="Show the walls of the floor below faintly in blue under this one" hidden><input type="checkbox" id="fldShowBelowTop" checked> Floor below</label>
     <label for="fldZoom">Zoom</label>
     <input type="range" id="fldZoom" min="25" max="400" value="100">
     <span id="zoomPct">100%</span>
@@ -3680,7 +3681,7 @@ function renderFloorTabs(){
 }
 
 // --- Build → "Floors of the house": the stack order, each floor's room height, and lining a floor up on the one below
-let showFloorBelow = true, stackDragMode = false, stackNote = "";
+let showFloorBelow = (()=>{ try { return localStorage.getItem("floorplanTool.showFloorBelow") !== "0"; } catch(e){ return true; } })(), stackDragMode = false, stackNote = "";
 function renderStackPanel(){
   const list = document.getElementById("stackList");
   if (!list) return;
@@ -3751,6 +3752,8 @@ function renderStackPanel(){
   document.getElementById("stackAlign").hidden = !below;
   ["btnStackAuto", "btnStackPick", "btnStackSnap"].forEach(id => { document.getElementById(id).hidden = beside; }); // it isn't stacked on the house
   document.getElementById("fldShowBelow").checked = showFloorBelow;
+  document.getElementById("fldShowBelowTop").checked = showFloorBelow;
+  document.getElementById("chkShowBelowTop").hidden = !below;
   document.getElementById("btnStackDrag").classList.toggle("active", stackDragMode);
   document.getElementById("btnStackDrag").textContent = stackDragMode ? "✓ Done lining up" : "✥ Line up by hand";
   document.getElementById("btnStackPick").classList.toggle("active", !!stackPick);
@@ -9610,7 +9613,13 @@ document.getElementById("btnWindowPlace").addEventListener("pointerdown", (e)=>{
 });
 document.getElementById("btnCustom").addEventListener("click", addCustomItem);
 document.getElementById("btnSelectAll").addEventListener("click", selectAll);
-document.getElementById("fldShowBelow").addEventListener("change", e=>{ showFloorBelow = e.target.checked; render(); });
+function setShowFloorBelow(on){
+  showFloorBelow = on;
+  try { localStorage.setItem("floorplanTool.showFloorBelow", on ? "1" : "0"); } catch(e){}
+  renderStackPanel(); render();
+}
+document.getElementById("fldShowBelow").addEventListener("change", e=>setShowFloorBelow(e.target.checked));
+document.getElementById("fldShowBelowTop").addEventListener("change", e=>setShowFloorBelow(e.target.checked));
 document.getElementById("btnStackAuto").addEventListener("click", e=>{ // takes a second or so: say so first
   const b = e.currentTarget; b.textContent = "⏳ Matching…"; b.disabled = true;
   setTimeout(()=>{ try{ autoStackActive(); } finally { b.disabled = false; b.innerHTML = "🧲 Line up &amp; match size"; } }, 30);
